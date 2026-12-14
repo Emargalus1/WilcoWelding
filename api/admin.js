@@ -134,8 +134,16 @@ export default function handler(req, res) {
       const button = get("up"); button.disabled = true; setStatus("Uploading photo…");
       try {
         const safeName=file.name.replace(/[^A-Za-z0-9._-]+/g,"-");
-        const blob = await upload("uploads/blog-"+Date.now()+"-"+safeName,file,{access:"public",handleUploadUrl:"/api/upload"});
-        get("image").value = blob.url;
+        const response=await fetch("/api/upload?direct=1&filename="+encodeURIComponent(safeName),{
+          method:"POST",
+          headers:{"Content-Type":file.type||"application/octet-stream"},
+          body:file,
+          credentials:"same-origin"
+        });
+        const result=await response.json().catch(()=>({}));
+        if(!response.ok) throw new Error(result.error||"Could not upload the photo.");
+        get("image").value = result.url || "";
+        if(!get("image").value) throw new Error("Upload finished but no image URL was returned.");
         setStatus("Photo uploaded. Press Save changes to publish it.","success");
       } catch (error) { setStatus("Upload error: " + (error?.message || "Could not upload the photo. Reload the Admin page and try again."),"error"); }
       finally { button.disabled = false; }
