@@ -1,13 +1,51 @@
 import { handleUpload } from "@vercel/blob/client";
+import { put } from "@vercel/blob";
 import { requireAdmin } from "../lib/auth.js";
+
+const MAX_BYTES = 10 * 1024 * 1024;
+const TYPES = new Set(["image/jpeg","image/png","image/webp","image/gif"]);
+
+async function readBody(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BYTES) throw new Error("Image is larger than 10 MB.");
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
+  // Reliable server-side upload path used by Blog Admin.
+  if (req.query?.direct === "1") {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const contentType = String(req.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
+      if (!TYPES.has(contentType)) return res.status(400).json({ error: "Use a JPG, PNG, WebP, or GIF image." });
+
+      const rawName = String(req.query?.filename || "blog-image").slice(0,180);
+      const safeName = rawName.replace(/[^A-Za-z0-9._-]+/g, "-") || "blog-image";
+      const data = await readBody(req);
+      if (!data.length) return res.status(400).json({ error: "The selected image is empty." });
+
+      const blob = await put(`uploads/blog-${Date.now()}-${safeName}`, data, {
+        access: "public",
+        contentType,
+        addRandomSuffix: true
+      });
+      return res.status(200).json({ url: blob.url, pathname: blob.pathname });
+    } catch (error) {
+      console.error("Direct blog image upload failed:", error);
+      return res.status(400).json({ error: error instanceof Error ? error.message : "Could not upload the image." });
+    }
+  }
+
+  // Existing Vercel Blob client-token flow remains available for other admin pages.
   const body = typeof req.body === "string" ? (() => { try { return JSON.parse(req.body); } catch { return null; } })() : req.body;
   const eventType = body?.type;
-
-  // Token requests are admin-only. Completion callbacks are authenticated by the Blob SDK signature.
   if (eventType === "blob.generate-client-token" && !requireAdmin(req, res)) return;
 
   try {
@@ -16,7 +54,7 @@ export default async function handler(req, res) {
       request: req,
       onBeforeGenerateToken: async () => ({
         allowedContentTypes: ["image/jpeg", "image/png", "image/webp", "image/gif"],
-        maximumSizeInBytes: 10 * 1024 * 1024,
+        maximumSizeInBytes: MAX_BYTES,
         addRandomSuffix: true,
         tokenPayload: JSON.stringify({ source: "wilco-admin" })
       }),
