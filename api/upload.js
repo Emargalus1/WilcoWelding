@@ -1,9 +1,10 @@
 import { handleUpload } from "@vercel/blob/client";
 import { put } from "@vercel/blob";
+import convert from "heic-convert";
 import { requireAdmin } from "../lib/auth.js";
 
 const MAX_BYTES = 10 * 1024 * 1024;
-const TYPES = new Set(["image/jpeg","image/png","image/webp","image/gif"]);
+const TYPES = new Set(["image/jpeg","image/png","image/webp","image/gif","image/heic","image/heif"]);
 
 async function readBody(req) {
   const chunks = [];
@@ -27,16 +28,24 @@ export default async function handler(req, res) {
       if (!TYPES.has(contentType)) return res.status(400).json({ error: "Use a JPG, PNG, WebP, or GIF image." });
 
       const rawName = String(req.query?.filename || "blog-image").slice(0,180);
-      const safeName = rawName.replace(/[^A-Za-z0-9._-]+/g, "-") || "blog-image";
-      const data = await readBody(req);
+      let safeName = rawName.replace(/[^A-Za-z0-9._-]+/g, "-") || "blog-image";
+      let data = await readBody(req);
       if (!data.length) return res.status(400).json({ error: "The selected image is empty." });
+
+      let uploadType = contentType;
+      const isHeic = contentType === "image/heic" || contentType === "image/heif" || /\.(heic|heif)$/i.test(safeName);
+      if (isHeic) {
+        data = Buffer.from(await convert({ buffer: data, format: "JPEG", quality: 0.9 }));
+        uploadType = "image/jpeg";
+        safeName = safeName.replace(/\.(heic|heif)$/i, "") + ".jpg";
+      }
 
       const blob = await put(`uploads/blog-${Date.now()}-${safeName}`, data, {
         access: "public",
-        contentType,
+        contentType: uploadType,
         addRandomSuffix: true
       });
-      return res.status(200).json({ url: blob.url, pathname: blob.pathname });
+      return res.status(200).json({ url: blob.url, pathname: blob.pathname, convertedFromHeic: isHeic });
     } catch (error) {
       console.error("Direct blog image upload failed:", error);
       return res.status(400).json({ error: error instanceof Error ? error.message : "Could not upload the image." });
@@ -53,7 +62,7 @@ export default async function handler(req, res) {
       body: req.body,
       request: req,
       onBeforeGenerateToken: async () => ({
-        allowedContentTypes: ["image/jpeg", "image/png", "image/webp", "image/gif"],
+        allowedContentTypes: ["image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "image/heif"],
         maximumSizeInBytes: MAX_BYTES,
         addRandomSuffix: true,
         tokenPayload: JSON.stringify({ source: "wilco-admin" })
