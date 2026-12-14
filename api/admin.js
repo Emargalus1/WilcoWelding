@@ -54,8 +54,7 @@ export default function handler(req, res) {
 <div class="footer-actions"><button class="secondary" id="addArticle" type="button">Add Article</button><button class="primary" id="saveArticles" type="button" disabled>Save Articles</button><p id="articleStatus" aria-live="polite">Loading…</p></div>
 </section>
   </main>
-  <script type="module">
-    import { upload } from "https://esm.sh/@vercel/blob@2.0.0/client";
+  <script>
     const fields = ["eyebrow","title","description","button","image","eventDate"];
     const get = (id) => document.getElementById(id);
     const status = get("status");
