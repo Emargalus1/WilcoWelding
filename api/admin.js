@@ -155,8 +155,17 @@ export default function handler(req, res) {
       const nextPosts = creatingNew ? [nextBlog, ...blogPosts] : [nextBlog, ...blogPosts.slice(1)];
       setStatus("Saving changes…");
       try {
-        const response = await fetch("/api/update-content",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sha:window.__contentSha,blog:nextBlog,blogPosts:nextPosts})});
-        const result = await response.json().catch(() => ({}));
+        let response = await fetch("/api/update-content",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sha:window.__contentSha,blog:nextBlog,blogPosts:nextPosts})});
+        let result = await response.json().catch(() => ({}));
+        if(response.status===409){
+          const fresh=await fetch("/api/update-content",{cache:"no-store"});
+          if(fresh.ok){
+            const current=await fresh.json();
+            window.__contentSha=current.__sha||window.__contentSha;
+            response=await fetch("/api/update-content",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sha:window.__contentSha,blog:nextBlog,blogPosts:nextPosts})});
+            result=await response.json().catch(()=>({}));
+          }
+        }
         if (!response.ok) throw new Error(result.error || "Could not save your changes.");
         window.__contentSha=result.sha||window.__contentSha;
         blog=nextBlog; blogPosts=nextPosts; creatingNew = false;
