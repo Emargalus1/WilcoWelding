@@ -4,7 +4,7 @@ import convert from "heic-convert";
 import { requireAdmin } from "../lib/auth.js";
 
 const MAX_BYTES = 10 * 1024 * 1024;
-const TYPES = new Set(["image/jpeg","image/png","image/webp","image/gif","image/heic","image/heif"]);
+const TYPES = new Set(["image/jpeg","image/png","image/webp","image/gif","image/heic","image/heif","image/heic-sequence","image/heif-sequence"]);
 
 async function readBody(req) {
   const chunks = [];
@@ -25,15 +25,20 @@ export default async function handler(req, res) {
     if (!requireAdmin(req, res)) return;
     try {
       const contentType = String(req.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
-      if (!TYPES.has(contentType)) return res.status(400).json({ error: "Use a JPG, PNG, WebP, or GIF image." });
-
       const rawName = String(req.query?.filename || "blog-image").slice(0,180);
       let safeName = rawName.replace(/[^A-Za-z0-9._-]+/g, "-") || "blog-image";
+      const heicByName = /\.(heic|heif)$/i.test(safeName);
+      const isHeicType = contentType === "image/heic" || contentType === "image/heif" || contentType === "image/heic-sequence" || contentType === "image/heif-sequence";
+      const isGenericType = !contentType || contentType === "application/octet-stream";
+      if (!TYPES.has(contentType) && !isHeicType && !(isGenericType && heicByName)) {
+        return res.status(400).json({ error: `Unsupported image type: ${contentType || "unknown"}. Use JPG, PNG, WebP, GIF, HEIC, or HEIF.` });
+      }
+
       let data = await readBody(req);
       if (!data.length) return res.status(400).json({ error: "The selected image is empty." });
 
       let uploadType = contentType;
-      const isHeic = contentType === "image/heic" || contentType === "image/heif" || /\.(heic|heif)$/i.test(safeName);
+      const isHeic = isHeicType || heicByName;
       if (isHeic) {
         data = Buffer.from(await convert({ buffer: data, format: "JPEG", quality: 0.9 }));
         uploadType = "image/jpeg";
